@@ -70,6 +70,7 @@ REFRESH_STOPWATCH_HTML = """
   function updateRefreshStopwatch() {
     const elapsedSeconds = Math.floor((Date.now() - refreshStartedAt) / 1000);
     refreshStopwatch.textContent = `Last refresh: ${elapsedSeconds}s`;
+    refreshStopwatch.style.color = elapsedSeconds >= 70 ? "#ef4444" : "#aebbd0";
   }
   updateRefreshStopwatch();
   setInterval(updateRefreshStopwatch, 1000);
