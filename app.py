@@ -63,7 +63,7 @@ st.markdown("""
 REFRESH_STOPWATCH_HTML = """
 <!-- refresh-run: __REFRESH_RUN_ID__ -->
 <style>body{margin:0}</style>
-<div id="refresh-stopwatch" style="height:40px;display:flex;align-items:center;justify-content:flex-end;font-family:Inter,sans-serif;font-size:11px;color:#aebbd0;">Last refresh: 0s</div>
+<div id="refresh-stopwatch" style="height:80px;display:flex;align-items:center;justify-content:flex-end;font-family:Inter,sans-serif;font-size:11px;color:#aebbd0;">Last refresh: 0s</div>
 <script>
   const refreshStopwatch = document.getElementById("refresh-stopwatch");
   const refreshStartedAt = Date.now();
