@@ -62,19 +62,30 @@ st.markdown("""
 
 REFRESH_STOPWATCH_HTML = """
 <!-- refresh-run: __REFRESH_RUN_ID__ -->
-<div id="refresh-stopwatch" style="font-family:Inter,sans-serif;font-size:12px;color:#aebbd0;text-align:right;">Last refresh: 0s</div>
+<style>body{margin:0}</style>
+<div id="refresh-stopwatch" style="height:40px;display:flex;align-items:center;justify-content:flex-end;font-family:Inter,sans-serif;font-size:11px;color:#aebbd0;">Last refresh: 0s</div>
 <script>
   const refreshStopwatch = document.getElementById("refresh-stopwatch");
   const refreshStartedAt = Date.now();
   function updateRefreshStopwatch() {
     const elapsedSeconds = Math.floor((Date.now() - refreshStartedAt) / 1000);
     refreshStopwatch.textContent = `Last refresh: ${elapsedSeconds}s`;
-    refreshStopwatch.style.color = elapsedSeconds >= 70 ? "#ef4444" : "#aebbd0";
   }
   updateRefreshStopwatch();
   setInterval(updateRefreshStopwatch, 1000);
 </script>
 """
+
+
+def render_status_with_stopwatch(status_func, message):
+    status_col, refresh_col = st.columns([4, 1])
+    with status_col:
+        status_func(message)
+    with refresh_col:
+        components.html(
+            REFRESH_STOPWATCH_HTML.replace("__REFRESH_RUN_ID__", now.isoformat()),
+            height=40,
+        )
 
 
 def get_calendar_list():
@@ -510,13 +521,6 @@ with st.expander("⚙️ Settings", expanded=False):
 if not st.session_state.credential_refresh_in_progress:
     st_autorefresh(interval=st.session_state.auto_refresh_interval * 1000, key="data_refresh")
 
-_, refresh_stopwatch_col = st.columns([3, 1])
-with refresh_stopwatch_col:
-    components.html(
-        REFRESH_STOPWATCH_HTML.replace("__REFRESH_RUN_ID__", now.isoformat()),
-        height=34,
-    )
-
 left, right = st.columns([1.15, 1], gap="medium")
 with left:
     st.markdown('<div class="panel-title">▦ Upcoming Events</div><div class="panel-subtitle">GOOGLE CALENDAR · LOCAL TIME</div>', unsafe_allow_html=True)
@@ -643,7 +647,7 @@ with right:
     API_RESPONSE_DATA = ping_train()
 
     if display == "Scheduled":
-        st.warning("📆 Pulling the current schedule from the Caltrain website...")
+        render_status_with_stopwatch(st.warning, "📆 Pulling the current schedule from the Caltrain website...")
 
         if chosen_destination != "--" and chosen_destination != chosen_station:
             if is_northbound(chosen_station, chosen_destination):
@@ -676,7 +680,7 @@ with right:
 
     else:
         if API_RESPONSE_DATA is False:
-            st.warning("⚠️ Live API unavailable. Falling back to scheduled data from Caltrain website.")
+            render_status_with_stopwatch(st.warning, "⚠️ Live API unavailable. Falling back to scheduled data from Caltrain website.")
             # Fallback to scheduled data
             if chosen_destination != "--" and chosen_destination != chosen_station:
                 if is_northbound(chosen_station, chosen_destination):
@@ -718,9 +722,9 @@ with right:
             api_lo_time = current_time_dt - dt.timedelta(seconds=90)
 
             if api_live_responsetime_dt < api_hi_time and api_live_responsetime_dt > api_lo_time:
-                st.info(f"✅ Caltrain API is up 🚂 (API Time: {api_live_responsetime})")
+                render_status_with_stopwatch(st.info, f"✅ Caltrain API is up 🚂 (API Time: {api_live_responsetime})")
             else:
-                st.error(f"❌ Caltrain API Time is off by {api_live_responsetime_dt - current_time_dt} minutes")
+                render_status_with_stopwatch(st.error, f"❌ Caltrain API Time is off by {api_live_responsetime_dt - current_time_dt} minutes")
 
             caltrain_data = create_caltrain_dfs(API_RESPONSE_DATA)
             caltrain_data["Train Type"] = caltrain_data["Train #"].apply(assign_train_type)
