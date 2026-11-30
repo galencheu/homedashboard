@@ -13,6 +13,7 @@ import pandas as pd
 import pytz
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from geopy.distance import geodesic
 from streamlit_autorefresh import st_autorefresh
 
@@ -58,6 +59,22 @@ st.markdown("""
   [data-testid="stAlert"] { border-radius:10px; }
 </style>
 """, unsafe_allow_html=True)
+
+REFRESH_STOPWATCH_HTML = """
+<!-- refresh-run: __REFRESH_RUN_ID__ -->
+<div id="refresh-stopwatch" style="font-family:Inter,sans-serif;font-size:12px;color:#aebbd0;text-align:right;">Last refresh: 0s</div>
+<script>
+  const refreshStopwatch = document.getElementById("refresh-stopwatch");
+  const refreshStartedAt = Date.now();
+  function updateRefreshStopwatch() {
+    const elapsedSeconds = Math.floor((Date.now() - refreshStartedAt) / 1000);
+    refreshStopwatch.textContent = `Last refresh: ${elapsedSeconds}s`;
+    refreshStopwatch.style.color = elapsedSeconds >= 70 ? "#ef4444" : "#aebbd0";
+  }
+  updateRefreshStopwatch();
+  setInterval(updateRefreshStopwatch, 1000);
+</script>
+"""
 
 
 def get_calendar_list():
@@ -492,6 +509,13 @@ with st.expander("⚙️ Settings", expanded=False):
 # Set up auto-refresh (disabled during credential refresh)
 if not st.session_state.credential_refresh_in_progress:
     st_autorefresh(interval=st.session_state.auto_refresh_interval * 1000, key="data_refresh")
+
+_, refresh_stopwatch_col = st.columns([3, 1])
+with refresh_stopwatch_col:
+    components.html(
+        REFRESH_STOPWATCH_HTML.replace("__REFRESH_RUN_ID__", now.isoformat()),
+        height=34,
+    )
 
 left, right = st.columns([1.15, 1], gap="medium")
 with left:
