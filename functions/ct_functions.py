@@ -1,3 +1,4 @@
+import json
 import requests
 import pandas as pd
 import streamlit as st
@@ -169,6 +170,75 @@ def is_northbound(chosen_station, chosen_destination):
     station_index = stops[stops["stopname"] == chosen_station].index[0]
     destination_index = stops[stops["stopname"] == chosen_destination].index[0]
     return station_index > destination_index
+
+
+def _en_text(translations_node):
+    if not translations_node:
+        return ""
+    translations = translations_node.get("Translations") or []
+    for t in translations:
+        if t.get("Language") == "en":
+            return t.get("Text") or ""
+    return translations[0].get("Text", "") if translations else ""
+
+
+def get_service_alerts():
+    """Fetch 511 CT service alerts and return English-only active/upcoming alerts."""
+    url = (
+        "https://api.511.org/transit/servicealerts"
+        f"?api_key={st.secrets['511_key']}&agency=CT&format=json"
+    )
+    try:
+        response = requests.get(url, timeout=20)
+        if response.status_code != 200:
+            return []
+        decoded = response.content.decode("utf-8-sig")
+        data = json.loads(decoded)
+    except Exception:
+        return []
+
+    entities = data.get("Entities") or []
+    now = datetime.datetime.now(datetime.timezone.utc)
+    alerts = []
+
+    for entity in entities:
+        alert = entity.get("Alert")
+        if not alert:
+            continue
+
+        periods = alert.get("ActivePeriods") or []
+        windows = []
+        for p in periods:
+            start_ts = p.get("Start")
+            end_ts = p.get("End")
+            start = datetime.datetime.fromtimestamp(start_ts, datetime.timezone.utc) if start_ts else None
+            end = datetime.datetime.fromtimestamp(end_ts, datetime.timezone.utc) if end_ts else None
+            windows.append((start, end))
+
+        # Skip alerts that have fully ended
+        if windows and all(end and end < now for _, end in windows):
+            continue
+
+        header = _en_text(alert.get("HeaderText")) or "Service alert"
+        description = _en_text(alert.get("DescriptionText"))
+
+        starts = [s for s, _ in windows if s]
+        ends = [e for _, e in windows if e]
+        start = min(starts) if starts else None
+        end = max(ends) if ends else None
+        is_active = any((s is None or s <= now) and (e is None or e >= now) for s, e in windows)
+
+        alerts.append({
+            "id": entity.get("Id"),
+            "header": header,
+            "description": description,
+            "start": start,
+            "end": end,
+            "is_active": is_active,
+            "severity": alert.get("severity_level") or 1,
+        })
+
+    return alerts
 
 
 def ping_caltrain(station, destination):

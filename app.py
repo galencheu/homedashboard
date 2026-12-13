@@ -24,6 +24,7 @@ from functions.ct_functions import (
     get_schedule,
     assign_train_type,
     is_northbound,
+    get_service_alerts,
 )
 
 st.set_page_config(page_title="Home Dashboard", page_icon="🏡", layout="wide", initial_sidebar_state="collapsed")
@@ -54,6 +55,12 @@ st.markdown("""
   .event.next-event .event-time { font-size:18px; font-weight:600; color:#fff; }
   .event.next-event .event-name { font-size:23px; font-weight:700; }
   .event.next-event .event-meta { font-size:15px; }
+  .alert-card { display:flex; gap:11px; padding:11px 0; border-bottom:1px solid #24334a; }
+  .alert-card:last-child { border-bottom:none; }
+  .alert-icon { font-size:16px; line-height:1.2; padding-top:1px; }
+  .alert-title { font-size:13px; font-weight:700; color:#eef4ff; overflow-wrap:anywhere; }
+  .alert-desc { font-size:11px; color:#9fb0c8; margin-top:4px; line-height:1.45; overflow-wrap:anywhere; }
+  .alert-time { font-size:10px; color:#7d8ea8; margin-top:4px; }
   .empty { padding:18px; border:1px dashed #33445d; border-radius:10px; color:#9fb0c8; font-size:13px; }
   iframe { border:0; border-radius:10px; }
   [data-testid="stAlert"] { border-radius:10px; }
@@ -257,6 +264,11 @@ def ping_train() -> dict:
     if data["Siri"]["ServiceDelivery"]["VehicleMonitoringDelivery"].get("VehicleActivity") is None:
         return False
     return data
+
+
+@st.cache_resource(ttl="60s")
+def ping_service_alerts() -> list:
+    return get_service_alerts()
 
 
 def create_caltrain_dfs(data: dict) -> pd.DataFrame:
@@ -790,5 +802,34 @@ with right:
                 st.info("No trains southbound.")
             else:
                 st.dataframe(style_caltrain_table(sb_trains), use_container_width=True)
+
+    st.markdown("<div class='panel-title' style='margin-top:18px'>⚠️ Service Alerts</div><div class='panel-subtitle'>511 · CALTRAIN · ENGLISH</div>", unsafe_allow_html=True)
+    service_alerts = ping_service_alerts()
+    if service_alerts:
+        severity_meta = {
+            1: ("ℹ️", "#60a5fa", "Information"),
+            2: ("⚠️", "#fbbf24", "Warning"),
+        }
+        alert_html = []
+        for alert in service_alerts:
+            icon, color, label = severity_meta.get(alert["severity"], ("🚨", "#ef4444", "Severe"))
+            status = "Active now" if alert["is_active"] else "Upcoming"
+            times = []
+            if alert["start"]:
+                times.append(alert["start"].astimezone(PACIFIC).strftime("%b %d, %I:%M %p"))
+            if alert["end"]:
+                times.append("→ " + alert["end"].astimezone(PACIFIC).strftime("%b %d, %I:%M %p"))
+            time_text = " · ".join(times) if times else "No scheduled end"
+            desc = html.escape(alert["description"]) if alert["description"] else ""
+            desc_html = f'<div class="alert-desc">{desc}</div>' if desc else ""
+            alert_html.append(
+                f'<div class="alert-card"><div class="alert-icon" style="color:{color}">{icon}</div>'
+                f'<div style="flex:1"><div class="alert-title">{html.escape(alert["header"])}</div>'
+                f'{desc_html}'
+                f'<div class="alert-time">{html.escape(status)} · {html.escape(time_text)}</div></div></div>'
+            )
+        st.markdown("".join(alert_html), unsafe_allow_html=True)
+    else:
+        st.markdown('<div class="empty">No active service alerts for Caltrain.</div>', unsafe_allow_html=True)
 
 st.markdown("<div style='text-align:center;color:#64748b;font-size:11px;margin-top:12px'>Local dashboard · Calendar refreshes when the page reruns · Transit refresh follows your existing app</div>", unsafe_allow_html=True)
