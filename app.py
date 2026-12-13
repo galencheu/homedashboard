@@ -8,7 +8,6 @@ import re
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import numpy as np
 import pandas as pd
 import pytz
 import requests
@@ -55,7 +54,7 @@ st.markdown("""
   .event.next-event .event-time { font-size:18px; font-weight:600; color:#fff; }
   .event.next-event .event-name { font-size:23px; font-weight:700; }
   .event.next-event .event-meta { font-size:15px; }
-  .alert-card { display:flex; gap:11px; padding:11px 0; border-bottom:1px solid #24334a; }
+  .alert-card { display:flex; gap:9px; padding:8px 0; border-bottom:1px solid #24334a; }
   .alert-card:last-child { border-bottom:none; }
   .alert-icon { font-size:16px; line-height:1.2; padding-top:1px; }
   .alert-title { font-size:13px; font-weight:700; color:#eef4ff; overflow-wrap:anywhere; }
@@ -367,8 +366,6 @@ def clean_up_df(data: pd.DataFrame) -> pd.DataFrame:
 
     data["ScheduledETA"] = data["ScheduledETA"].apply(lambda x: int(x.total_seconds() / 60))
     data["ScheduledETA_COMPARE"] = data["ScheduledETA"]
-    data["delayed"] = np.where(data["ETA_COMPARE"] > data["ScheduledETA_COMPARE"] + 1,
-                               '!!!!!--  I SLOW  --!!!!!', '')
     data["ScheduledETA"] = data["ScheduledETA"].astype(str) + " min"
 
     data["AimedDepartureTimeETA"] = data["AimedDepartureTimeETA"].apply(
@@ -380,10 +377,13 @@ def clean_up_df(data: pd.DataFrame) -> pd.DataFrame:
     data["Scheduled Time"] = data.apply(
         lambda row: f"{row['Departure Time']} // Train in {row['ScheduledETA']}", axis=1)
     data["AimedDepartureTime"] = data.apply(
-        lambda row: f"{row['AimedDepartureTime']} // Train in {row['AimedDepartureTimeETA']}", axis=1)
+        lambda row: f"{row['AimedDepartureTime']} // Train in {row['AimedDepartureTimeETA']}"
+        + (f" · +{int(row['ETA_COMPARE'] - row['ScheduledETA_COMPARE'])} min DELAYED"
+           if row["ETA_COMPARE"] > row["ScheduledETA_COMPARE"] + 1 else ""),
+        axis=1)
 
-    data = data[["Train #", "API Time", "AimedDepartureTime", "delayed", "stopsaway2"]]
-    data.columns = ["Train #", "API Arrival", "Scheduled Depature", "Delayed", "Stops Away"]
+    data = data[["Train #", "API Time", "AimedDepartureTime", "stopsaway2"]]
+    data.columns = ["Train #", "API Arrival", "Scheduled Depature", "Stops Away"]
 
     data = data.T
     data.columns = data.iloc[0]
@@ -411,8 +411,8 @@ def style_caltrain_table(data: pd.DataFrame):
             return "background-color: #22c55e; color: #111827; font-weight: 700;" 
         return "background-color: #facc15; color: #ffffff; font-weight: 700;"
 
-    def style_delayed_cell(value):
-        if str(value).startswith("!!!!"):
+    def style_scheduled_dep_cell(value):
+        if "DELAYED" in str(value):
             return "background-color: #dc2626; color: #ffffff; font-weight: 700;"
         return ""
 
@@ -423,8 +423,8 @@ def style_caltrain_table(data: pd.DataFrame):
     )
     return apply_cell_style(
         table,
-        style_delayed_cell,
-        pd.IndexSlice["Delayed", :],
+        style_scheduled_dep_cell,
+        pd.IndexSlice["Scheduled Depature", :],
     )
 
 
@@ -803,7 +803,6 @@ with right:
             else:
                 st.dataframe(style_caltrain_table(sb_trains), use_container_width=True)
 
-    st.markdown("<div class='panel-title' style='margin-top:18px'>⚠️ Service Alerts</div><div class='panel-subtitle'>511 · CALTRAIN · ENGLISH</div>", unsafe_allow_html=True)
     service_alerts = ping_service_alerts()
     if service_alerts:
         severity_meta = {
