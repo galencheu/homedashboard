@@ -228,6 +228,11 @@ def get_service_alerts():
         end = max(ends) if ends else None
         is_active = any((s is None or s <= now) and (e is None or e >= now) for s, e in windows)
 
+        combined_text = f"{header} {description}".lower()
+        is_accessibility = any(
+            kw in combined_text for kw in ("accessib", "elevator", "escalator")
+        )
+
         alerts.append({
             "id": entity.get("Id"),
             "header": header,
@@ -236,6 +241,7 @@ def get_service_alerts():
             "end": end,
             "is_active": is_active,
             "severity": alert.get("severity_level") or 1,
+            "is_accessibility": is_accessibility,
         })
 
     return alerts

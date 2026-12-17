@@ -804,6 +804,7 @@ with right:
                 st.dataframe(style_caltrain_table(sb_trains), use_container_width=True)
 
     service_alerts = ping_service_alerts()
+    service_alerts.sort(key=lambda a: (a.get("is_accessibility", False), -(a.get("severity") or 1)))
     if service_alerts:
         severity_meta = {
             1: ("ℹ️", "#60a5fa", "Information"),
@@ -811,7 +812,10 @@ with right:
         }
         alert_html = []
         for alert in service_alerts:
-            icon, color, label = severity_meta.get(alert["severity"], ("🚨", "#ef4444", "Severe"))
+            if alert.get("is_accessibility"):
+                icon, color = "♿", "#fbbf24"
+            else:
+                icon, color, _ = severity_meta.get(alert["severity"], ("🚨", "#ef4444", "Severe"))
             status = "Active now" if alert["is_active"] else "Upcoming"
             times = []
             if alert["start"]:
