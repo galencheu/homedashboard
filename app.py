@@ -274,7 +274,51 @@ def _record_api_history(endpoint: str, record: dict) -> None:
         pass
 
 
-def _vehicle_monitoring_request() -> requests.Response:
+def _vehicle_monitoring_result(data: dict) -> dict:
+    delivery = data.get("Siri", {}).get("ServiceDelivery", {})
+    monitoring_delivery = delivery.get("VehicleMonitoringDelivery") or {}
+    activities = monitoring_delivery.get("VehicleActivity") or []
+    response_timestamp = delivery.get("ResponseTimestamp")
+    observations = []
+
+    for activity in activities:
+        journey = activity.get("MonitoredVehicleJourney") or {}
+        vehicle_ref = journey.get("VehicleRef")
+        direction_ref = journey.get("DirectionRef") or ""
+        direction = f"{direction_ref}B" if direction_ref else ""
+        current_stop = journey.get("MonitoredCall") or {}
+        vehicle_location = journey.get("VehicleLocation") or {}
+        onward_calls = (journey.get("OnwardCalls") or {}).get("OnwardCall") or []
+        stops = [current_stop, *[stop for stop in onward_calls if isinstance(stop, dict)]]
+
+        for stop in stops:
+            if not isinstance(stop, dict):
+                continue
+            observations.append(
+                {
+                    "train_number": vehicle_ref,
+                    "direction": direction,
+                    "line_type": journey.get("PublishedLineName"),
+                    "origin": journey.get("OriginName"),
+                    "destination": journey.get("DestinationName"),
+                    "arrival_location": stop.get("StopPointName"),
+                    "arrival_location_id": stop.get("StopPointRef"),
+                    "api_arrival_time": stop.get("ExpectedArrivalTime"),
+                    "scheduled_arrival_time": stop.get("AimedArrivalTime"),
+                    "aimed_departure_time": stop.get("AimedDepartureTime"),
+                    "train_latitude": vehicle_location.get("Latitude"),
+                    "train_longitude": vehicle_location.get("Longitude"),
+                }
+            )
+
+    return {
+        "response_timestamp": response_timestamp,
+        "observation_count": len(observations),
+        "observations": observations,
+    }
+
+
+def _vehicle_monitoring_request() -> tuple[requests.Response, dict | None]:
     endpoint = "vehicle_monitoring"
     url = f"https://api.511.org/transit/VehicleMonitoring?api_key={st.secrets['511_key']}&agency=CT"
     started_at = dt.datetime.now(dt.timezone.utc)
@@ -282,12 +326,20 @@ def _vehicle_monitoring_request() -> requests.Response:
     status_code = None
     error = None
     response_at = started_at
+    result = None
 
     try:
         response = requests.get(url, timeout=20)
         status_code = response.status_code
         response_at = dt.datetime.now(dt.timezone.utc)
-        return response
+        if status_code == 200:
+            try:
+                result = _vehicle_monitoring_result(json.loads(response.content.decode("utf-8-sig")))
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+        elif error is None:
+            error = response.text[:1000]
+        return response, result
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         response_at = dt.datetime.now(dt.timezone.utc)
@@ -308,6 +360,7 @@ def _vehicle_monitoring_request() -> requests.Response:
                 else "http_error"
                 if status_code is not None
                 else "request_error",
+                **({"result": result} if result is not None else {}),
                 **({"error": error} if error else {}),
             },
         )
@@ -316,7 +369,7 @@ def _vehicle_monitoring_request() -> requests.Response:
 # ---------- Caltrain Functions ----------
 @st.cache_resource(ttl="60s")
 def ping_train() -> dict:
-    response = _vehicle_monitoring_request()
+    response, _ = _vehicle_monitoring_request()
     if response.status_code != 200:
         return False
 
