@@ -5,6 +5,7 @@ import html
 import json
 import os
 import re
+import time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -18,6 +19,8 @@ from streamlit_autorefresh import st_autorefresh
 
 BASE_DIR = Path(__file__).resolve().parent
 PACIFIC = ZoneInfo("America/Los_Angeles")
+API_HISTORY_DIR = BASE_DIR / "data" / "api_history"
+API_HISTORY_RETENTION_DAYS = 30
 
 from functions.ct_functions import (
     get_schedule,
@@ -249,11 +252,71 @@ def calendar_event_key(event):
         return "all-day", summary, start.get("date", ""), end.get("date", "")
 
 
+def _record_api_history(endpoint: str, record: dict) -> None:
+    try:
+        API_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+        request_at = dt.datetime.fromisoformat(record["request_at"])
+        history_file = API_HISTORY_DIR / f"{request_at.date().isoformat()}.jsonl"
+        with history_file.open("a", encoding="utf-8") as history:
+            history.write(json.dumps(record, separators=(",", ":")) + "\n")
+
+        retention_cutoff = dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(
+            days=API_HISTORY_RETENTION_DAYS
+        )
+        for old_file in API_HISTORY_DIR.glob("*.jsonl"):
+            try:
+                file_date = dt.date.fromisoformat(old_file.stem)
+            except ValueError:
+                continue
+            if file_date < retention_cutoff:
+                old_file.unlink()
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+
+
+def _vehicle_monitoring_request() -> requests.Response:
+    endpoint = "vehicle_monitoring"
+    url = f"https://api.511.org/transit/VehicleMonitoring?api_key={st.secrets['511_key']}&agency=CT"
+    started_at = dt.datetime.now(dt.timezone.utc)
+    started = time.perf_counter()
+    status_code = None
+    error = None
+    response_at = started_at
+
+    try:
+        response = requests.get(url, timeout=20)
+        status_code = response.status_code
+        response_at = dt.datetime.now(dt.timezone.utc)
+        return response
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        response_at = dt.datetime.now(dt.timezone.utc)
+        raise
+    finally:
+        _record_api_history(
+            endpoint,
+            {
+                "request_at": started_at.isoformat(),
+                "response_at": response_at.isoformat(),
+                "endpoint": endpoint,
+                "url": "https://api.511.org/transit/VehicleMonitoring",
+                "method": "GET",
+                "status_code": status_code,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 3),
+                "status": "success"
+                if status_code == 200
+                else "http_error"
+                if status_code is not None
+                else "request_error",
+                **({"error": error} if error else {}),
+            },
+        )
+
+
 # ---------- Caltrain Functions ----------
 @st.cache_resource(ttl="60s")
 def ping_train() -> dict:
-    url = f"https://api.511.org/transit/VehicleMonitoring?api_key={st.secrets['511_key']}&agency=CT"
-    response = requests.get(url)
+    response = _vehicle_monitoring_request()
     if response.status_code != 200:
         return False
 
